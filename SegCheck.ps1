@@ -67,21 +67,21 @@ function Invoke-PortSweep {
 
 function Expand-Cidr {
     # Stream usable host IPs of a CIDR to the pipeline (skips network/broadcast for /<31).
+    # PowerShell 5.1 safe: no hex literals (0xFFFFFFFF parses as -1 there) and no uint64.
     param([Parameter(Mandatory)][string]$Cidr)
-    $ip, $bits = $Cidr -split '/'
-    $bits = [int]$bits
-    $bytes = [System.Net.IPAddress]::Parse($ip).GetAddressBytes(); [array]::Reverse($bytes)
-    $ipNum = [BitConverter]::ToUInt32($bytes, 0)
+    $ipStr, $bitsStr = $Cidr -split '/'
+    $bits = [int]$bitsStr
+    if ($bits -lt 8 -or $bits -gt 32) { throw "Expand-Cidr: /$bits unsupported (use /8 - /32)" }
+    $bytes = [System.Net.IPAddress]::Parse($ipStr).GetAddressBytes(); [array]::Reverse($bytes)
+    $ipNum = [BitConverter]::ToUInt32($bytes, 0)              # [uint32]
     $hostBits = 32 - $bits
-    $mask = [uint32](([uint64]0xFFFFFFFF -shl $hostBits) -band [uint64]0xFFFFFFFF)
-    $net  = $ipNum -band $mask
-    $size = [uint64][math]::Pow(2, $hostBits)
-    $first = if ($bits -lt 31) { 1 } else { 0 }
-    $last  = if ($bits -lt 31) { $size - 2 } else { $size - 1 }
+    $size = [uint32][math]::Pow(2, $hostBits)                 # addresses in the block (power of two)
+    $net  = [uint32]($ipNum - ($ipNum % $size))              # zero the host bits via modulo, no bitmask
+    $first = if ($bits -lt 31) { [uint32]1 } else { [uint32]0 }
+    $last  = if ($bits -lt 31) { [uint32]($size - 2) } else { [uint32]($size - 1) }
     for ($i = $first; $i -le $last; $i++) {
-        $n = [uint32]($net + $i)
-        $b = [BitConverter]::GetBytes($n); [array]::Reverse($b)
-        ([System.Net.IPAddress]::new($b)).ToString()
+        $b = [BitConverter]::GetBytes([uint32]($net + $i)); [array]::Reverse($b)
+        ([System.Net.IPAddress]::new($b)).IPAddressToString
     }
 }
 
